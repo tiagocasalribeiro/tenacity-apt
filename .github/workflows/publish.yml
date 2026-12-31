@@ -34,28 +34,19 @@ jobs:
       - name: Obter versão e verificar se já está publicada
         id: get_version
         run: |
-          # Obter resposta da API com tratamento de erros e seguimento de redireccionamentos
           RELEASE_JSON=$(curl -fsSL https://codeberg.org/api/v1/repos/tenacityteam/tenacity/releases/latest 2>&1) || {
             echo "::error::Falha ao contactar a API do Codeberg."
             echo "Detalhes do erro: $RELEASE_JSON"
             exit 1
           }
 
-          # Verificar se a resposta está vazia antes de analisar
           if [ -z "$RELEASE_JSON" ]; then
             echo "::error::A resposta da API do Codeberg está vazia."
             exit 1
           fi
 
-          # Extrair versão com análise segura de JSON
-          VERSION=$(echo "$RELEASE_JSON" | python3 -c "
-import sys, json
-try:
-    data = json.load(sys.stdin)
-    print(data.get('tag_name', ''))
-except json.JSONDecodeError:
-    print('')
-" 2>/dev/null)
+          # Comando Python numa única linha para evitar erros de indentação no YAML
+          VERSION=$(echo "$RELEASE_JSON" | python3 -c "import sys, json; s=sys.stdin.read().strip(); print(json.loads(s).get('tag_name', '') if s else '')" 2>/dev/null || echo "")
 
           if [ -z "$VERSION" ]; then
             echo "::error::Não foi possível obter a versão mais recente do Codeberg (JSON inválido ou sem 'tag_name')."

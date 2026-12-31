@@ -34,7 +34,8 @@ jobs:
       - name: Obter versão e verificar se já está publicada
         id: get_version
         run: |
-          RELEASE_JSON=$(curl -fsSL https://codeberg.org/api/v1/repos/tenacityteam/tenacity/releases/latest 2>&1) || {
+          # Adicionado cabeçalho User-Agent para evitar bloqueio 403 por parte do Codeberg
+          RELEASE_JSON=$(curl -fsSL -A "Tenacity-APT-GitHub-Actions/1.0" https://codeberg.org/api/v1/repos/tenacityteam/tenacity/releases/latest 2>&1) || {
             echo "::error::Falha ao contactar a API do Codeberg."
             echo "Detalhes do erro: $RELEASE_JSON"
             exit 1
@@ -59,7 +60,8 @@ jobs:
           echo "Versão mais recente: $VERSION"
 
           DEB_URL="https://tiagocasalribeiro.github.io/tenacity-apt/pool/main/t/tenacity/tenacity_${VERSION}_amd64.deb"
-          HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" "$DEB_URL")
+          # Também é boa prática adicionar User-Agent aqui, por precaução
+          HTTP_CODE=$(curl -s -A "Tenacity-APT-GitHub-Actions/1.0" -o /dev/null -w "%{http_code}" "$DEB_URL")
           if [ "$HTTP_CODE" = "200" ]; then
             echo "already_published=true" >> "$GITHUB_OUTPUT"
             echo "✅ Versão $VERSION já está publicada. Nada a fazer."

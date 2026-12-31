@@ -44,25 +44,15 @@ jobs:
             exit 1
           fi
 
-          # Uso de printf e heredoc para máxima robustez na análise do JSON
-          VERSION=$(printf "%s" "$RELEASE_JSON" | python3 << 'EOF'
-import sys, json
-try:
-    data = json.load(sys.stdin)
-    print(data.get('tag_name', ''))
-except json.JSONDecodeError as e:
-    print(f'JSON_INVALIDO: {e}')
-    sys.exit(1)
-except Exception as e:
-    print(f'ERRO: {e}')
-    sys.exit(1)
-EOF
-)
+          # Uso de printf para evitar interpretação de caracteres pelo shell, passando diretamente para o Python
+          VERSION=$(printf "%s" "$RELEASE_JSON" | python3 -c "import sys, json; print(json.load(sys.stdin).get('tag_name', ''))") || {
+            echo "::error::Falha ao analisar o JSON da resposta do Codeberg."
+            echo "Resposta (parcial): $(printf "%s" "$RELEASE_JSON" | head -c 300)..."
+            exit 1
+          }
 
-          if [ -z "$VERSION" ] || echo "$VERSION" | grep -q "JSON_INVALIDO\|ERRO"; then
-            echo "::error::Não foi possível obter a versão mais recente do Codeberg."
-            echo "Detalhes: $VERSION"
-            echo "Resposta (parcial): $(printf "%s" "$RELEASE_JSON" | cut -c 1-500)..."
+          if [ -z "$VERSION" ]; then
+            echo "::error::A resposta da API não contém 'tag_name'."
             exit 1
           fi
 

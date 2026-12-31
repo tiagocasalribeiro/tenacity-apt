@@ -34,10 +34,8 @@ jobs:
       - name: Obter versão e verificar se já está publicada
         id: get_version
         run: |
-          # Adicionado cabeçalho User-Agent para evitar bloqueio 403 por parte do Codeberg
-          RELEASE_JSON=$(curl -fsSL -A "Tenacity-APT-GitHub-Actions/1.0" https://codeberg.org/api/v1/repos/tenacityteam/tenacity/releases/latest 2>&1) || {
+          RELEASE_JSON=$(curl -fsSL -A "Tenacity-APT-GitHub-Actions/1.0" https://codeberg.org/api/v1/repos/tenacityteam/tenacity/releases/latest) || {
             echo "::error::Falha ao contactar a API do Codeberg."
-            echo "Detalhes do erro: $RELEASE_JSON"
             exit 1
           }
 
@@ -46,12 +44,25 @@ jobs:
             exit 1
           fi
 
-          # Comando Python numa única linha para evitar erros de indentação no YAML
-          VERSION=$(echo "$RELEASE_JSON" | python3 -c "import sys, json; s=sys.stdin.read().strip(); print(json.loads(s).get('tag_name', '') if s else '')" 2>/dev/null || echo "")
+          # Uso de printf e heredoc para máxima robustez na análise do JSON
+          VERSION=$(printf "%s" "$RELEASE_JSON" | python3 << 'EOF'
+import sys, json
+try:
+    data = json.load(sys.stdin)
+    print(data.get('tag_name', ''))
+except json.JSONDecodeError as e:
+    print(f'JSON_INVALIDO: {e}')
+    sys.exit(1)
+except Exception as e:
+    print(f'ERRO: {e}')
+    sys.exit(1)
+EOF
+)
 
-          if [ -z "$VERSION" ]; then
-            echo "::error::Não foi possível obter a versão mais recente do Codeberg (JSON inválido ou sem 'tag_name')."
-            echo "Resposta recebida: $RELEASE_JSON"
+          if [ -z "$VERSION" ] || echo "$VERSION" | grep -q "JSON_INVALIDO\|ERRO"; then
+            echo "::error::Não foi possível obter a versão mais recente do Codeberg."
+            echo "Detalhes: $VERSION"
+            echo "Resposta (parcial): $(printf "%s" "$RELEASE_JSON" | cut -c 1-500)..."
             exit 1
           fi
 
@@ -60,7 +71,6 @@ jobs:
           echo "Versão mais recente: $VERSION"
 
           DEB_URL="https://tiagocasalribeiro.github.io/tenacity-apt/pool/main/t/tenacity/tenacity_${VERSION}_amd64.deb"
-          # Também é boa prática adicionar User-Agent aqui, por precaução
           HTTP_CODE=$(curl -s -A "Tenacity-APT-GitHub-Actions/1.0" -o /dev/null -w "%{http_code}" "$DEB_URL")
           if [ "$HTTP_CODE" = "200" ]; then
             echo "already_published=true" >> "$GITHUB_OUTPUT"

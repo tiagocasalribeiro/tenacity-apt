@@ -34,23 +34,46 @@ jobs:
       - name: Obter versão e verificar se já está publicada
         id: get_version
         run: |
-          RELEASE_JSON=$(curl -s https://codeberg.org/api/v1/repos/tenacityteam/tenacity/releases/latest)
-          VERSION=$(echo "$RELEASE_JSON" | python3 -c "import sys,json; data=json.loads(sys.stdin.read(), strict=False); print(data.get('tag_name',''))")
-          if [ -z "$VERSION" ]; then
-            echo "::error::Não foi possível obter a versão mais recente do Codeberg."
+          # Obter resposta da API com tratamento de erros e seguimento de redireccionamentos
+          RELEASE_JSON=$(curl -fsSL https://codeberg.org/api/v1/repos/tenacityteam/tenacity/releases/latest 2>&1) || {
+            echo "::error::Falha ao contactar a API do Codeberg."
+            echo "Detalhes do erro: $RELEASE_JSON"
+            exit 1
+          }
+
+          # Verificar se a resposta está vazia antes de analisar
+          if [ -z "$RELEASE_JSON" ]; then
+            echo "::error::A resposta da API do Codeberg está vazia."
             exit 1
           fi
+
+          # Extrair versão com análise segura de JSON
+          VERSION=$(echo "$RELEASE_JSON" | python3 -c "
+import sys, json
+try:
+    data = json.load(sys.stdin)
+    print(data.get('tag_name', ''))
+except json.JSONDecodeError:
+    print('')
+" 2>/dev/null)
+
+          if [ -z "$VERSION" ]; then
+            echo "::error::Não foi possível obter a versão mais recente do Codeberg (JSON inválido ou sem 'tag_name')."
+            echo "Resposta recebida: $RELEASE_JSON"
+            exit 1
+          fi
+
           VERSION="${VERSION#v}"
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Versão mais recente: $VERSION"
 
           DEB_URL="https://tiagocasalribeiro.github.io/tenacity-apt/pool/main/t/tenacity/tenacity_${VERSION}_amd64.deb"
           HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" "$DEB_URL")
           if [ "$HTTP_CODE" = "200" ]; then
-            echo "already_published=true" >> $GITHUB_OUTPUT
+            echo "already_published=true" >> "$GITHUB_OUTPUT"
             echo "✅ Versão $VERSION já está publicada. Nada a fazer."
           else
-            echo "already_published=false" >> $GITHUB_OUTPUT
+            echo "already_published=false" >> "$GITHUB_OUTPUT"
             echo "🆕 Versão $VERSION ainda não publicada. Vai compilar."
           fi
 
